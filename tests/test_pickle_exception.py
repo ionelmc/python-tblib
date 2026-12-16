@@ -543,3 +543,98 @@ def test_exception_group():
     assert isinstance(exc.exceptions[8], OSError)
     assert exc.exceptions[8].errno == 2
     assert str(exc.exceptions[8]) == real_oserror_str
+
+
+class _BaseValueError(ValueError):
+    pass
+
+
+class _MixinWithCustomNew:
+    def __new__(cls, required_arg):
+        return super().__new__(cls, required_arg)
+
+
+class MultipleInheritanceOSError(_BaseValueError, FileNotFoundError):
+    def __init__(self, path):
+        super().__init__(f'No node found at path {path!r}')
+        self.path = path
+
+
+class MultipleInheritanceOSErrorSubclass(MultipleInheritanceOSError):
+    pass
+
+
+class ChainedMultipleInheritanceOSError(RuntimeError, MultipleInheritanceOSError):
+    def __init__(self, path):
+        MultipleInheritanceOSError.__init__(self, path)
+
+
+class MixinMultipleInheritanceOSError(_BaseValueError, _MixinWithCustomNew, FileNotFoundError):
+    def __init__(self, path):
+        super().__init__(f'No node found at path {path!r}')
+        self.path = path
+
+
+@pytest.mark.parametrize(
+    'exc_cls',
+    [
+        MultipleInheritanceOSError,
+        MultipleInheritanceOSErrorSubclass,
+        ChainedMultipleInheritanceOSError,
+        MixinMultipleInheritanceOSError,
+    ],
+)
+def test_multiple_inheritance_oserror(clear_dispatch_table, exc_cls):
+    try:
+        raise exc_cls('/group')
+    except Exception as e:
+        exc = e
+
+    tblib.pickling_support.install(exc)
+    exc = pickle.loads(pickle.dumps(exc))
+
+    assert isinstance(exc, exc_cls)
+    assert isinstance(exc, ValueError)
+    assert isinstance(exc, FileNotFoundError)
+    assert exc.path == '/group'
+    assert exc.args == ("No node found at path '/group'",)
+    assert str(exc) == "No node found at path '/group'"
+    assert exc.__traceback__ is not None
+
+
+class CustomNewError(Exception):
+    def __new__(cls, required_arg):
+        return super().__new__(cls, required_arg)
+
+    def __init__(self, required_arg):
+        super().__init__(required_arg)
+
+
+class CustomNewUnsafeMessageError(Exception):
+    def __new__(cls, *args):
+        if not args:
+            raise TypeError('custom allocation is not safe')
+        return super().__new__(cls, *args)
+
+    def __init__(self, value):
+        super().__init__(value)
+
+
+def test_custom_new_typeerror_not_masked(clear_dispatch_table):
+    try:
+        raise CustomNewError('val')
+    except Exception as e:
+        exc = e
+
+    tblib.pickling_support.install(exc)
+    with pytest.raises(TypeError, match='required_arg'):
+        pickle.loads(pickle.dumps(exc))
+
+    try:
+        raise CustomNewUnsafeMessageError('val')
+    except Exception as e:
+        exc = e
+
+    tblib.pickling_support.install(exc)
+    with pytest.raises(TypeError, match='custom allocation is not safe'):
+        pickle.loads(pickle.dumps(exc))
