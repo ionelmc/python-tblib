@@ -121,6 +121,7 @@ class Traceback:
             '<string>',
             'exec',
         )
+        traceback_maker = globals()['__traceback_maker']
         while current:
             f_code = current.tb_frame.f_code
             code = stub.replace(
@@ -132,10 +133,14 @@ class Traceback:
                 co_cellvars=(),
             )
 
+            globals_dict = dict(current.tb_frame.f_globals)
+            globals_dict['__traceback_maker'] = traceback_maker
+
             # noinspection PyBroadException
             try:
-                exec(code, dict(current.tb_frame.f_globals), dict(current.tb_frame.f_locals))  # noqa: S102
+                exec(code, globals_dict, dict(current.tb_frame.f_locals))  # noqa: S102
             except Exception:
+                del globals_dict['__traceback_maker']
                 next_tb = sys.exc_info()[2].tb_next
                 if top_tb is None:
                     top_tb = next_tb

@@ -1,7 +1,9 @@
 import pickle
+import sys
 import traceback
 
 from tblib import Traceback
+from tblib import __traceback_maker
 from tblib import pickling_support
 
 pickling_support.install()
@@ -212,3 +214,38 @@ Traceback (most recent call last):
             'RuntimeError',
         ]
     )
+
+
+def test_as_traceback_raises_traceback_maker():
+    tb = Traceback.from_string(
+        """
+Traceback (most recent call last):
+  File "file1", line 123, in <module>
+    code1
+  File "file2", line 234, in func2
+    code2
+"""
+    )
+
+    raised = []
+
+    def tracer(frame, event, arg):
+        if event == 'exception' and frame.f_code.co_filename in {'file1', 'file2'}:
+            raised.append(arg[0])
+        return tracer
+
+    old_trace = sys.gettrace()
+    sys.settrace(tracer)
+    try:
+        pytb = tb.as_traceback()
+    finally:
+        sys.settrace(old_trace)
+
+    assert raised == [__traceback_maker, __traceback_maker]
+    assert '__traceback_maker' not in tb.tb_frame.f_globals
+    assert '__traceback_maker' not in pytb.tb_frame.f_globals
+    assert '__traceback_maker' not in pytb.tb_next.tb_frame.f_globals
+    assert traceback.format_tb(pytb) == [
+        '  File "file1", line 123, in <module>\n',
+        '  File "file2", line 234, in func2\n',
+    ]
