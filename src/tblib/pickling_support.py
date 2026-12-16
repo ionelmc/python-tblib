@@ -26,8 +26,36 @@ def pickle_traceback(tb, *, get_locals=None):
     )
 
 
+def _is_unsafe_new_error(err):
+    msg = str(err)
+    return '.__new__(' in msg and 'is not safe' in msg
+
+
+def _new_exception(func, args):
+    try:
+        return func.__new__(func, *args)
+    except TypeError as err:
+        if not _is_unsafe_new_error(err):
+            raise
+        # On Python < 3.14, multiple inheritance with a C-level exception base (e.g. ValueError + OSError)
+        # resolves func.__new__ to an earlier base whose tp_new_wrapper rejects the subclass's solid base.
+        seen = {func.__new__, object.__new__}
+        base = func.__base__
+        while base is not None and base is not object:
+            new = base.__new__
+            if new not in seen:
+                seen.add(new)
+                try:
+                    return new(func, *args)
+                except TypeError as next_err:
+                    if not _is_unsafe_new_error(next_err):
+                        raise
+            base = base.__base__
+        raise err
+
+
 def unpickle_exception_with_attrs(func, attrs, cause, tb, context, suppress_context, notes, args=()):
-    inst = func.__new__(func, *args)
+    inst = _new_exception(func, args)
     for key, value in attrs.items():
         setattr(inst, key, value)
     inst.__cause__ = cause
