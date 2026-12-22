@@ -212,3 +212,54 @@ Traceback (most recent call last):
             'RuntimeError',
         ]
     )
+
+
+def test_format_tb():
+    def inner():
+        raise ValueError('boom')
+
+    def outer():
+        inner()
+
+    try:
+        outer()
+    except ValueError as e:
+        exc = e
+    else:
+        raise AssertionError
+
+    tb = Traceback(exc.__traceback__)
+    assert traceback.format_tb(tb) == [
+        f'  File "{__file__}", line {exc.__traceback__.tb_lineno}, in test_format_tb\n    outer()\n',
+        f'  File "{__file__}", line {exc.__traceback__.tb_next.tb_lineno}, in outer\n    inner()\n',
+        f'  File "{__file__}", line {exc.__traceback__.tb_next.tb_next.tb_lineno}, in inner\n    raise ValueError(\'boom\')\n',
+    ]
+    assert len(traceback.extract_tb(tb)) == 3
+    formatted = ''.join(traceback.format_exception(type(exc), exc, tb))
+    assert 'ValueError: boom' in formatted
+
+    tb_from_string = Traceback.from_string(
+        """
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "file1", line 123, in func
+"""
+    )
+    assert traceback.format_tb(tb_from_string) == [
+        '  File "<string>", line 1, in <module>\n',
+        '  File "file1", line 123, in func\n',
+    ]
+    assert traceback.format_tb(Traceback.from_dict(tb_from_string.as_dict())) == [
+        '  File "<string>", line 1, in <module>\n',
+        '  File "file1", line 123, in func\n',
+    ]
+
+    try:
+        exec('undefined_name')  # noqa: S102
+    except NameError as e:
+        name_exc = e
+    else:
+        raise AssertionError
+
+    name_tb = Traceback(name_exc.__traceback__)
+    assert "NameError: name 'undefined_name' is not defined" in ''.join(traceback.format_exception(type(name_exc), name_exc, name_tb))

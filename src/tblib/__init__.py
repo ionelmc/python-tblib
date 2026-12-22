@@ -36,6 +36,7 @@ class Code:
     def __init__(self, code):
         self.co_filename = code.co_filename
         self.co_name = code.co_name
+        self.co_qualname = getattr(code, 'co_qualname', code.co_name)
         self.co_argcount = 0
         self.co_kwonlyargcount = 0
         self.co_varnames = ()
@@ -43,6 +44,10 @@ class Code:
         self.co_stacksize = 0
         self.co_flags = 64
         self.co_firstlineno = 0
+
+    def co_positions(self):
+        """Return an empty iterator because bytecode positions are not retained."""
+        return iter(())
 
 
 class Frame:
@@ -59,6 +64,8 @@ class Frame:
     def __init__(self, frame, *, get_locals=None):
         self.f_locals = {} if get_locals is None else get_locals(frame)
         self.f_globals = {k: v for k, v in frame.f_globals.items() if k in ('__file__', '__name__')}
+        # Python 3.12+ traceback formatting accesses f_builtins for NameError suggestions.
+        self.f_builtins = {}
         self.f_code = Code(frame.f_code)
         self.f_lineno = frame.f_lineno
 
@@ -92,6 +99,8 @@ class Traceback:
     """
 
     tb_next = None
+    # -1 signals Python 3.11+ traceback._get_code_position that no instruction offset exists.
+    tb_lasti = -1
 
     def __init__(self, tb, *, get_locals=None):
         self.tb_frame = Frame(tb.tb_frame, get_locals=get_locals)
